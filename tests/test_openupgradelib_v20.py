@@ -90,3 +90,12 @@ class TestOpenupgradelibV20(common.TestOpenupgradelibCommon):
         )
         with self.assertLogs("OpenUpgrade", "ERROR"):
             self.assertFalse(migrate(object()))
+
+    def test_get_many2one_references(self):
+        """
+        Test that the model column of many2one references is never None, which
+        merge_models and merge_records format into SQL identifiers
+        """
+        references = common.openupgrade.get_many2one_references(self.env.cr)
+        self.assertTrue(references)
+        self.assertFalse([ref for ref in references if None in ref])
