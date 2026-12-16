@@ -783,6 +783,30 @@ def rename_fields(env, field_spec, no_deep=False):
             """,
             (new_field, old_field, model),
         )
+        # Rename the xmlids of the field entry (<module>.field_<model>__<name>),
+        # else the module data adds one for the new name and the old one stays
+        cr.execute(
+            """
+            UPDATE ir_model_data imd
+            SET name = %(new_name)s
+            FROM ir_model_fields imf
+            WHERE imd.model = 'ir.model.fields'
+                AND imd.res_id = imf.id
+                AND imf.model = %(model)s
+                AND imf.name = %(new_field)s
+                AND imd.name = %(old_name)s
+                AND NOT EXISTS (
+                    SELECT 1 FROM ir_model_data other
+                    WHERE other.module = imd.module AND other.name = %(new_name)s
+                )
+            """,
+            {
+                "model": model,
+                "new_field": new_field,
+                "old_name": "field_%s__%s" % (model.replace(".", "_"), old_field),
+                "new_name": "field_%s__%s" % (model.replace(".", "_"), new_field),
+            },
+        )
         # Rename translations
         if version_info[0] < 16:
             cr.execute(

@@ -128,3 +128,42 @@ class TestOpenupgradelibV20(common.TestOpenupgradelibCommon):
             " OR ou_test_false IS NOT NULL OR ou_test_empty IS NOT NULL"
         )
         self.assertEqual(self.env.cr.fetchone()[0], 0)
+
+    def test_rename_fields_xmlid(self):
+        """
+        Test that rename_fields renames the xmlid of the field entry, so that no
+        xmlid of the old field name stays behind
+        """
+        # schema changes: roll back, so that no lock stays for the next test
+        self.addCleanup(self.env.cr.rollback)
+        self.env.cr.execute("ALTER TABLE res_partner ADD COLUMN ou_test_old varchar")
+        self.env.cr.execute(
+            """
+            INSERT INTO ir_model_fields (model_id, model, name, field_description,
+                ttype, state, store)
+            SELECT id, 'res.partner', 'ou_test_old', '{"en_US": "OU test"}',
+                'char', 'base', TRUE
+            FROM ir_model WHERE model = 'res.partner'
+            RETURNING id
+            """
+        )
+        field_id = self.env.cr.fetchone()[0]
+        self.env.cr.execute(
+            """
+            INSERT INTO ir_model_data (module, name, model, res_id)
+            VALUES ('base', 'field_res_partner__ou_test_old', 'ir.model.fields', %s)
+            """,
+            (field_id,),
+        )
+        common.openupgrade.rename_fields(
+            self.env, [("res.partner", "res_partner", "ou_test_old", "ou_test_new")]
+        )
+        self.env.cr.execute(
+            "SELECT name FROM ir_model_data WHERE model = 'ir.model.fields'"
+            " AND res_id = %s",
+            (field_id,),
+        )
+        self.assertEqual(
+            [row[0] for row in self.env.cr.fetchall()],
+            ["field_res_partner__ou_test_new"],
+        )
