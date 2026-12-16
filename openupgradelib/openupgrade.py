@@ -3409,11 +3409,19 @@ def add_columns(env, field_spec):
                 sql.SQL(sql_type),
             )
             args = []
-            if init_value or (init_value is not None and field_type == "boolean"):
+            # 0 and 0.0 are initial values, False only for boolean columns
+            has_init_value = bool(init_value) or (
+                init_value is not None
+                and (
+                    field_type == "boolean"
+                    or (init_value == 0 and not isinstance(init_value, bool))
+                )
+            )
+            if has_init_value:
                 query += sql.SQL(" DEFAULT %s")
                 args.append(init_value)
             logged_query(cr, query, args)
-            if init_value or (init_value is not None and field_type == "boolean"):
+            if has_init_value:
                 logged_query(
                     cr,
                     sql.SQL("ALTER TABLE {} ALTER COLUMN {} DROP DEFAULT").format(

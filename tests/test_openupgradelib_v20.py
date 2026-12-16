@@ -99,3 +99,32 @@ class TestOpenupgradelibV20(common.TestOpenupgradelibCommon):
         references = common.openupgrade.get_many2one_references(self.env.cr)
         self.assertTrue(references)
         self.assertFalse([ref for ref in references if None in ref])
+
+    def test_add_columns_zero(self):
+        """
+        Test that add_columns fills numeric columns with an initial value of 0,
+        and still leaves columns without initial value (None, False, '') empty
+        """
+        # schema changes: roll back, so that no lock stays for the next test
+        self.addCleanup(self.env.cr.rollback)
+        common.openupgrade.add_columns(
+            self.env,
+            [
+                ("res.partner", "ou_test_zero_float", "float", 0.0, "res_partner"),
+                ("res.partner", "ou_test_zero_int", "integer", 0, "res_partner"),
+                ("res.partner", "ou_test_none", "integer", None, "res_partner"),
+                # no initial value, as before
+                ("res.partner", "ou_test_false", "integer", False, "res_partner"),
+                ("res.partner", "ou_test_empty", "char", "", "res_partner"),
+            ],
+        )
+        self.env.cr.execute(
+            "SELECT count(*) FROM res_partner WHERE ou_test_zero_float IS NULL"
+            " OR ou_test_zero_int IS NULL"
+        )
+        self.assertEqual(self.env.cr.fetchone()[0], 0)
+        self.env.cr.execute(
+            "SELECT count(*) FROM res_partner WHERE ou_test_none IS NOT NULL"
+            " OR ou_test_false IS NOT NULL OR ou_test_empty IS NOT NULL"
+        )
+        self.assertEqual(self.env.cr.fetchone()[0], 0)
