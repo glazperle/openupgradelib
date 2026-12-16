@@ -167,3 +167,56 @@ class TestOpenupgradelibV20(common.TestOpenupgradelibCommon):
             [row[0] for row in self.env.cr.fetchall()],
             ["field_res_partner__ou_test_new"],
         )
+
+    def test_fill_duration_tracking(self):
+        """
+        Test that fill_duration_tracking computes the minutes spent in each value of
+        the tracked field from the tracking history, and the current value with the
+        date it was set
+        """
+        # schema changes: roll back, so that no lock stays for the next test
+        self.addCleanup(self.env.cr.rollback)
+        if "mail.tracking.value" not in self.env:
+            raise unittest.SkipTest("mail is not installed")
+        cr = self.env.cr
+        cr.execute(
+            "CREATE TABLE ou_test_tracked (id serial PRIMARY KEY, stage_id int,"
+            " create_date timestamp)"
+        )
+        cr.execute(
+            "INSERT INTO ou_test_tracked (stage_id, create_date)"
+            " VALUES (2, '2026-01-01 00:00:00') RETURNING id"
+        )
+        record_id = cr.fetchone()[0]
+        field = self.env["ir.model.fields"].search([], limit=1)
+        cr.execute(
+            """
+            INSERT INTO mail_message (model, res_id, message_type, date)
+            VALUES ('ou.test.tracked', %s, 'notification', '2026-01-01 01:00:00')
+            RETURNING id
+            """,
+            (record_id,),
+        )
+        message_id = cr.fetchone()[0]
+        cr.execute(
+            """
+            INSERT INTO mail_tracking_value (mail_message_id, field_id,
+                old_value_integer, new_value_integer, create_date)
+            VALUES (%s, %s, 1, 2, '2026-01-01 01:00:00')
+            """,
+            (message_id, field.id),
+        )
+        cr.execute(
+            "UPDATE ir_model_fields SET model='ou.test.tracked', name='stage_id'"
+            " WHERE id = %s",
+            (field.id,),
+        )
+        openupgrade_200.fill_duration_tracking(
+            self.env, "ou.test.tracked", "ou_test_tracked"
+        )
+        cr.execute(
+            "SELECT duration_tracking FROM ou_test_tracked WHERE id = %s", (record_id,)
+        )
+        self.assertEqual(
+            cr.fetchone()[0], {"1": 60, "s": 2, "d": "2026-01-01 01:00:00"}
+        )
